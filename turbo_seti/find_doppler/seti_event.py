@@ -64,6 +64,10 @@ def main(args=None):
                    help='Use single precision (float32)? (y/n)')
     p.add_argument('-a', '--append_output', dest='flag_append_output', type=str, default='n',
                    help='Append output DAT & LOG files? (y/n)')
+    p.add_argument('--flatten', dest='flag_flatten', type=str, default='n',
+                   help='Flatten each coarse channel by its passband before estimating the noise? (y/n) '
+                        'Scores can rise or fall, so choose the SNR threshold again. '
+                        'Not for coarsely quantised data (8-bit files with few counts per channel).')
 
     if args is None:
         args = p.parse_args()
@@ -136,7 +140,8 @@ def exec_proc(args):
                                   gpu_id=args.gpu_id,
                                   blank_dc=(args.flag_blank_dc == "y"),
                                   precision=1 if args.flag_single_precision == "y" else 2,
-                                  log_level_int=log_level_int)
+                                  log_level_int=log_level_int,
+                                  flatten=(args.flag_flatten == "y"))
 
     find_seti_event.search(n_partitions=args.n_parallel,
                            progress_bar=args.flag_progress_bar)

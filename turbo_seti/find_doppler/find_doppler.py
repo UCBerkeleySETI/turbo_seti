@@ -31,7 +31,7 @@ from .turbo_seti_version import TURBO_SETI_VERSION
 from .kernels import Kernels, Scheduler
 from .data_handler import DATAHandle, DATAH5
 from .file_writers import FileWriter, LogWriter
-from .helper_functions import chan_freq, comp_stats
+from .helper_functions import chan_freq, comp_stats, estimate_passband, passband_block_width, robust_stats
 from .merge_dats_logs import merge_dats_logs
 
 #For debugging
@@ -102,10 +102,27 @@ class FindDoppler:
     blank_dc : bool, optional
         Remove the DC spike? (True/False)
         Default is True (recommended).
+    flatten : bool, optional
+        Divide each coarse channel by its own smooth passband before the noise is estimated, and
+        take the noise from the median absolute deviation of the flattened spectrum
+        (helper_functions.robust_stats). The passband is estimated from the data by block medians
+        (helper_functions.estimate_passband).
+        By default the median and the standard deviation of the central 90 percent are taken over
+        the whole coarse channel as recorded, so the standard deviation measures the passband's
+        shape and scores near the channel edges start below zero.
+        With flatten=True the noise is close to the radiometer noise. Scores rise where the
+        passband is not flat and fall by about a fifth where it is, so choose `snr` again, for
+        example at the old false-hit rate on the same data. Don't trust it on coarsely quantised
+        data, for example 8-bit files with few counts per channel (at the edges of a coarse
+        channel, or everywhere): the rounding is then not small beside the noise.
+        A coarse channel needs at least 128 fine channels, and a passband that is steep within
+        32 fine channels is not followed.
+        Default is False (the output is unchanged).
     """
     def __init__(self, datafile, max_drift=10.0, min_drift=0.00001, snr=25.0, out_dir='./', coarse_chans=None,
                  obs_info=None, flagging=False, n_coarse_chan=None, kernels=None, gpu_backend=False, gpu_id=0,
-                 precision=1, append_output=False, log_level_int=logging.INFO, blank_dc=True):
+                 precision=1, append_output=False, log_level_int=logging.INFO, blank_dc=True,
+                 flatten=False):
 
         print(version_announcements)
 
@@ -142,12 +159,15 @@ class FindDoppler:
         self.flagging = flagging
         self.append_output = append_output
         self.flag_blank_dc = blank_dc
+        self.flatten = flatten
         self.parms = 'datafile={}, max_drift={}, min_drift={}, snr={}, out_dir={}, coarse_chans={}' \
                         .format(datafile, max_drift, min_drift, snr, out_dir, coarse_chans) \
                     + ', flagging={}, n_coarse_chan={}, kernels={}, gpu_id={}, gpu_backend={}, blank_dc={}' \
                         .format(flagging, self.n_coarse_chan, kernels, gpu_id, gpu_backend, blank_dc) \
                     + ', precision={}, append_output={}, log_level_int={}, obs_info={}' \
                         .format(precision, append_output, log_level_int, obs_info)
+        if flatten:
+            self.parms += ', flatten=True'
         if (min_drift < 0) or (max_drift < 0) or (min_drift > max_drift):
             raise ValueError("Both min_drift({}) and max_drift({}) must be nonnegative.\nAlso, min_drift must be < max_drift"
                              .format(min_drift, max_drift))
@@ -365,6 +385,14 @@ def search_coarse_channel(cchan_dict, fd, dataloader=None, logwriter=None, filew
     logger.debug('flagging={}, tsteps={}, tsteps_valid={}, tdwidth={}, fftlen={}, nframes={}, shoulder_size={}'
                  .format(fd.flagging, tsteps, tsteps_valid, tdwidth, fftlen, nframes, shoulder_size))
 
+    if fd.flatten:
+        if spectra.dtype.kind != 'f':
+            spectra = spectra.astype(fd.kernels.np.float32)
+        # A fine channel with a NaN, an infinite value or a gap (no power in a time step in which
+        # other channels have some) is taken as dead: its sum says nothing about the passband.
+        whole = (spectra > 0).sum(axis=0) == spectra.any(axis=1).sum()
+        spectra[:, ~(whole & fd.kernels.np.isfinite(spectra.sum(axis=0)))] = 0
+
     if fd.flagging:
         ##EE This flags the edges of the PFF for BL data (with 3Hz res per channel).
         ##EE The PFF flat profile falls after around 100k channels.
@@ -386,6 +414,29 @@ def search_coarse_channel(cchan_dict, fd, dataloader=None, logwriter=None, filew
 
     else:
         median_flag = 0
+
+    if fd.flatten:
+        # Divide every time row by the coarse channel's smooth passband, so that one median
+        # and one spread serve the whole channel. Radiometer noise scales with the passband,
+        # so the division leaves a signal's S/N as it was.
+        flagged = fd.flagging and bool(mask.any())
+        # Rows replaced above are constant: they say nothing about the passband.
+        band = spectra[~mask].sum(axis=0) if flagged else spectra.sum(axis=0)
+        gain, n_floor = estimate_passband(band, xp=fd.kernels.np)
+        if gain is None:
+            logwriter.info('flatten: coarse channel {}: no passband estimate (fewer than two blocks '
+                           'of live fine channels); it is not searched.'.format(this_coarse_channel))
+            filewriter.close()
+            logwriter.close()
+            return True
+        spectra /= gain.astype(spectra.dtype)
+        if flagged:
+            spectra[mask, :] = time_series_median / float(fftlen)
+        logwriter.info('flatten: coarse channel {}: passband from blocks of {} fine channels; '
+                       'gain {:.4f} to {:.4f}; {} of {} fine channels at the gain floor.'
+                       .format(this_coarse_channel, passband_block_width(fftlen),
+                               gain.min(), gain.max(), n_floor, fftlen))
+
     logger.debug('median_flag={}'.format(median_flag))
 
     # Allocate array for findopplering
@@ -411,7 +462,18 @@ def search_coarse_channel(cchan_dict, fd, dataloader=None, logwriter=None, filew
 
     # --------------------------------
     # Stats calc
-    the_median, the_stddev = comp_stats(spectra.sum(axis=0), xp=fd.kernels.np)
+    if fd.flatten:
+        # Dead fine channels have no noise, so they don't enter.
+        the_median, the_stddev = robust_stats(spectra.sum(axis=0)[band > 0], xp=fd.kernels.np)
+        logwriter.info('flatten: coarse channel {}: median {:.6g}, spread {:.6g} after flattening.'
+                       .format(this_coarse_channel, the_median, the_stddev))
+        if not the_stddev > 0:
+            logwriter.info('flatten: coarse channel {}: no noise; it is not searched.'.format(this_coarse_channel))
+            filewriter.close()
+            logwriter.close()
+            return True
+    else:
+        the_median, the_stddev = comp_stats(spectra.sum(axis=0), xp=fd.kernels.np)
     logger.debug('comp_stats the_median={}, the_stddev={}'.format(the_median, the_stddev))
 
     if fd.flag_blank_dc:

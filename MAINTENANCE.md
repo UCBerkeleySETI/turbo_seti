@@ -45,6 +45,7 @@ The primary method of launching regression testing is through the use of the `py
 | `test_drift_rates.py` | Test source for generating multiple min_drift and max_drift tests, employing the `setigen` tool. |
 | `test_fb_cases.py` | Test source for generating multiple Filterbank tests, employing the `setigen` tool. |
 | `test_find_event.py` | Test source for generating multiple tests of the `find_event.py` module. |
+| `test_flatten.py` | Test source for the option `flatten`. It makes small synthetic files with `synth_fil.py` and downloads nothing. |
 | `test_pipelines_1.py` | Test source for exercising/validation of `find_event_pipeline.py` and `plot_event_pipeline.py`. |
 | `test_pipelines_2.py` | Same as `test_pipelines_1.py` except it tests observation file cadences that start with "OFF" target instead of starting with "ON" target. |
 | `test_pipelines_3.py` | Test source for exercising/validation of `find_event_pipeline.py` when the collection of input files are a complex cadence. |

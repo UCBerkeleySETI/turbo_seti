@@ -8,6 +8,7 @@ Main class: FindDoppler
 
 Independent functions:
     search_coarse_channel - for a given coarse channel, doppler search.
+    search_drift_block - search one block of drift rates on the CPU.
     load_the_data - loads everything needed by search_coarse_channel.
     populate_tree - populate "tree_findoppler" used by several functions.
     hitsearch - Searches for hits at given drift rate.
@@ -29,6 +30,7 @@ from hdf5plugin import version as HDF5PLUGIN_VERSION
 from blimpy import __version__ as BLIMPY_VERSION
 from .turbo_seti_version import TURBO_SETI_VERSION
 from .kernels import Kernels, Scheduler
+from .kernels._drift_block import search_block
 from .data_handler import DATAHandle, DATAH5
 from .file_writers import FileWriter, LogWriter
 from .helper_functions import chan_freq, comp_stats
@@ -388,8 +390,15 @@ def search_coarse_channel(cchan_dict, fd, dataloader=None, logwriter=None, filew
         median_flag = 0
     logger.debug('median_flag={}'.format(median_flag))
 
-    # Allocate array for findopplering
-    tree_findoppler = fd.kernels.xp.zeros(tsteps * tdwidth, dtype=fd.kernels.float_type) + median_flag
+    # On the CPU, search_drift_block() does the work of populate_tree(), flt() and hitsearch() several times faster,
+    # with the same results. Two exceptions: only hitsearch() can list every single hit for the debug log, and
+    # median_flag can turn the tree into double precision (padded file, NumPy 2).
+    use_drift_block = not fd.kernels.gpu_backend and shoulder_size == 0 and logger.level != logging.DEBUG \
+        and (fd.kernels.np.zeros(1, dtype=fd.kernels.float_type) + median_flag).dtype == fd.kernels.float_type
+
+    # Allocate array for findopplering. search_drift_block() doesn't need it.
+    tree_size = 0 if use_drift_block else tsteps * tdwidth
+    tree_findoppler = fd.kernels.xp.zeros(tree_size, dtype=fd.kernels.float_type) + median_flag
 
     # Allocate array for holding original
     tree_findoppler_original = fd.kernels.xp.empty_like(tree_findoppler, dtype=fd.kernels.float_type)
@@ -439,11 +448,23 @@ def search_coarse_channel(cchan_dict, fd, dataloader=None, logwriter=None, filew
     # Transfer data to device
     spectra = fd.kernels.xp.asarray(spectra, dtype=fd.kernels.float_type)
 
+    if use_drift_block:
+        spectra_flip = fd.kernels.np.ascontiguousarray(spectra[:, ::-1])
+
     drift_low = -1 * drift_rate_nblock
     drift_high = drift_rate_nblock + 1
     for drift_block in range(drift_low, drift_high):
         logger.debug("Drift_block {} (in range from {} through {})"
                      .format(drift_block, drift_low, drift_rate_nblock))
+
+        if use_drift_block:
+            if drift_block <= 0:
+                search_drift_block(fd, spectra_flip, drift_block, True, drift_indices, datah5_obj,
+                                   max_val, the_median, the_stddev)
+            if drift_block >= 0:
+                search_drift_block(fd, spectra, drift_block, False, drift_indices, datah5_obj,
+                                   max_val, the_median, the_stddev)
+            continue
 
         # ----------------------------------------------------------------------
         # Negative drift rates search.
@@ -535,6 +556,58 @@ def search_coarse_channel(cchan_dict, fd, dataloader=None, logwriter=None, filew
     logwriter.close()
 
     return True # Needed for dask
+
+
+def search_drift_block(fd, spectra, drift_block, negative, drift_indices, datah5_obj,
+                       max_val, the_median, the_stddev):
+    r"""
+    Search one drift block for hits on the CPU, either its negative or its positive drift rates.
+    Same results as populate_tree(), flt() and hitsearch(); see kernels/_drift_block.
+
+    Parameters
+    ----------
+    fd : FindDoppler object
+        Instance of FindDoppler class.
+    spectra : ndarray
+        Spectra matrix, with the frequency axis reversed if `negative` is True.
+    drift_block : int
+        Number of the drift block (0 or less if `negative` is True, otherwise 0 or more).
+    negative : bool
+        Search the negative drift rates? (True/False)
+    drift_indices : ndarray
+        Row of each drift rate in the tree, before bit reversal.
+    datah5_obj : DATAH5 object
+        Instance of the DATAH5 class.
+    max_val : max_vals
+        Object to be filled with max values from this search.
+    the_median, the_stddev : numpy.float32
+        Statistics of the coarse channel.
+
+    """
+    np = fd.kernels.np
+    tsteps = spectra.shape[0]
+    block_start = (tsteps - 1) * drift_block
+    if negative:
+        drift_rates = datah5_obj.drift_rate_resolution * np.arange(block_start + 1 - tsteps, block_start + 1)
+        drift_indices = drift_indices[::-1]
+        selected = drift_rates >= -fd.max_drift
+    else:
+        drift_rates = datah5_obj.drift_rate_resolution * np.arange(block_start, block_start + tsteps)
+        selected = drift_rates <= fd.max_drift
+    selected &= abs(drift_rates) > fd.min_drift
+
+    # Fix drift rate in flipped files
+    if datah5_obj.header['DELTAF'] < 0:
+        drift_rates = -drift_rates
+
+    rows = np.array([fd.kernels.bitrev(k, int(np.log2(tsteps))) for k in drift_indices[selected]], dtype=int)
+    to_float = fd.kernels.float_type
+    # hitsearch() leaves the precision of the comparison with fd.snr to NumPy.
+    snr = np.result_type(spectra, fd.snr).type(fd.snr)
+    n_hits = search_block(spectra, abs(drift_block), drift_rates[selected], rows, negative,
+                          to_float(the_median), to_float(the_stddev), snr, max_val.maxsnr, max_val.maxdrift)
+    # The counter has 32 bits. hitsearch(), which adds the hits of one spectrum at a time, lets it wrap.
+    max_val.total_n_hits[0] = (int(max_val.total_n_hits[0]) + n_hits) % 2**32
 
 
 def populate_tree(fd, spectra, tree_findoppler, nframes, tdwidth, tsteps, fftlen,

@@ -740,7 +740,7 @@ def tophitsearch(fd, tree_findoppler_original, max_val, tsteps, header, tdwidth,
         lbound = int(max(0, i - distance))
         ubound = int(min(tdwidth, i + distance))
 
-        if (maxsnr[lbound:ubound] > maxsnr[i]).nonzero()[0].any():
+        if (maxsnr[lbound:ubound] > maxsnr[i]).any():
             logger.debug("SNR not big enough... %f pass... index: %d", maxsnr[i], i)
             continue
 

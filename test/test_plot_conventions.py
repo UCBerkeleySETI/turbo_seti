@@ -65,3 +65,16 @@ def test_labels_follow_the_files(tmp_path, cadence, monkeypatch):
     plot_event_pipeline.plot_event_pipeline(str(tmp_path / 'events.csv'), str(tmp_path / 'files.lst'), filter_spec='f3')
     assert [name for _, name in seen] == SOURCES
     assert [path for path, _ in seen] == cadence
+
+
+@pytest.mark.parametrize('scan', [0, 1, 5])
+def test_drift_line_is_on_the_signal(tmp_path, cadence, monkeypatch, scan):
+    freq, drift = 8420.9985, 0.5
+    lines = []
+    monkeypatch.setattr(plot_event, 'overlay_drift', lambda f_event, *args, **kwargs: lines.append(f_event))
+    monkeypatch.setattr(plot_event, 'plot_waterfall', lambda *args, **kwargs: plot_event.plt.imshow(np.eye(2)))
+    table = pd.DataFrame([dict(Source='TARGET', Freq=freq + drift * STEP * scan / 1e6, DriftRate=drift,
+                               MJD=TSTART + scan * STEP / 86400)])
+    plot_event.plot_candidate_events(table, cadence, 'f3', SOURCES, plot_dir=str(tmp_path / 'plots') + '/')
+    expected = [freq + drift * STEP * i / 1e6 for i in range(len(cadence))]
+    np.testing.assert_allclose(lines, expected, atol=1e-6, rtol=0)

@@ -163,7 +163,7 @@ def make_waterfall_plots(fil_file_list, on_source_name, f_start, f_stop, drift_r
     drift_rate : float
         Drift rate in Hz/s.
     f_mid : float
-        <iddle frequency of the event, in MHz.
+        Frequency of the event at the start of the first file, in MHz.
     filter_level : int
         Filter level (1, 2, or 3) that produced the event.
     source_name_list : list
@@ -376,6 +376,12 @@ def plot_candidate_events(candidate_event_dataframe, fil_file_list, filter_level
         # Get start and stop frequencies based on midpoint and bandwidth
         f_start, f_stop = np.sort((f_mid - (bandwidth/2),  f_mid + (bandwidth/2)))
 
+        # The hit frequency is valid at the start of the scan where the hit was found.
+        # The drift line starts in the first scan, so extrapolate to there.
+        f_line = f_mid
+        if 'MJD' in candidate:
+            f_line += drift_rate/1e6 * (tfirst - float(candidate['MJD'])) * 86400
+
         # logger_plot_event.debug useful values
         logger_plot_event.debug('*************************************************')
         logger_plot_event.debug('***     The Parameters for This Plot Are:    ****')
@@ -392,7 +398,7 @@ def plot_candidate_events(candidate_event_dataframe, fil_file_list, filter_level
                              f_start,
                              f_stop,
                              drift_rate,
-                             f_mid,
+                             f_line,
                              filter_level,
                              source_name_list,
                              offset=offset,

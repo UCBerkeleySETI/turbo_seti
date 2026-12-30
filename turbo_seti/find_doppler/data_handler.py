@@ -292,6 +292,10 @@ class DATAH5:
 
         spectra = self.kernels.np.squeeze(self.fil_file.data)
 
+        # Sums of 8-bit and 16-bit integers would overflow in the search.
+        if spectra.dtype.kind in 'iu':
+            spectra = spectra.astype(self.kernels.np.float32)
+
         # This check will add rows of zeros if the obs is too short
         # (and thus not a power of two rows).
         if spectra.shape[0] < self.tsteps:

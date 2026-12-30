@@ -64,3 +64,9 @@ def test_list_order_does_not_matter(tmp_path):
         directory.mkdir()
         events = run(directory, sources, order)
         assert list(events['FileID']) == ['TARGET_0.h5', 'TARGET_2.h5', 'TARGET_4.h5']
+
+
+def test_each_set_has_its_own_flags(tmp_path):
+    events = run(tmp_path, ['TARGET', 'CAL', 'TARGET', 'CAL', 'CAL', 'TARGET', 'CAL', 'TARGET'], number_in_cadence=4)
+    assert set(events['Source']) == {'TARGET'}
+    assert len(events) == 4

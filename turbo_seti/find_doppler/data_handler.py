@@ -7,7 +7,6 @@ import math
 import logging
 
 import numpy as np
-from pkg_resources import resource_filename
 import h5py
 
 from blimpy import Waterfall
@@ -328,7 +327,8 @@ class DATAH5:
 
         """
         dia_num = int(np.log2(self.tsteps))
-        file_path = resource_filename('turbo_seti', f'drift_indexes/drift_indexes_array_{dia_num}.txt')
+        package_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        file_path = os.path.join(package_dir, 'drift_indexes', f'drift_indexes_array_{dia_num}.txt')
 
         if not os.path.isfile(file_path):
             dia_file = 'drift_indexes/drift_indexes_array_{}.txt'.format(dia_num)

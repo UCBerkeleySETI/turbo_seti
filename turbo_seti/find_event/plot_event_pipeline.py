@@ -99,8 +99,10 @@ def plot_event_pipeline(event_csv_string, fils_list_string, user_validation=Fals
     if sortby_tstart:
         path_record = sorted(path_record, key=attrgetter('tstart'))
         fil_file_list = []
+        source_name_list = []
         for obj in path_record:
             fil_file_list.append(obj.path_h5)
+            source_name_list.append(obj.source_name)
             print("plot_event_pipeline: file = {}, tstart = {}, source_name = {}"
                   .format(os.path.basename(obj.path_h5), obj.tstart, obj.source_name))
     else:

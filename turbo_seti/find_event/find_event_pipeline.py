@@ -378,7 +378,7 @@ def find_event_pipeline(dat_file_list_str,h5_file_list_str=None, check_zero_drif
 
     if saving:
         if csv_name is None:
-            prefix = os.path.dirname(dat_file_list[0]) + '/' + source_name_list[0]
+            prefix = os.path.join(os.path.dirname(dat_file_list[0]), source_name_list[0])
             if check_zero_drift:
                 filestring = prefix + '_f' + str(filter_threshold) + '_snr' \
                     + str(SNR_cut) + '_zero' + '.csv'

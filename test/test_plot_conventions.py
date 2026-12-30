@@ -75,6 +75,16 @@ def test_drift_line_is_on_the_signal(tmp_path, cadence, monkeypatch, scan):
     monkeypatch.setattr(plot_event, 'plot_waterfall', lambda *args, **kwargs: plot_event.plt.imshow(np.eye(2)))
     table = pd.DataFrame([dict(Source='TARGET', Freq=freq + drift * STEP * scan / 1e6, DriftRate=drift,
                                MJD=TSTART + scan * STEP / 86400)])
-    plot_event.plot_candidate_events(table, cadence, 'f3', SOURCES, plot_dir=str(tmp_path / 'plots') + '/')
+    plot_event.plot_candidate_events(table, cadence, 'f3', SOURCES, plot_dir=str(tmp_path / 'plots'))
     expected = [freq + drift * STEP * i / 1e6 for i in range(len(cadence))]
     np.testing.assert_allclose(lines, expected, atol=1e-6, rtol=0)
+    assert len(list((tmp_path / 'plots').glob('*.png'))) == 1  # in plot_dir, also without a trailing slash
+
+
+def test_csv_next_to_dat_files_given_without_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    write_scan(tmp_path, 'on', 'TARGET', 0, [(0.5, 8420.999)])
+    write_scan(tmp_path, 'off', 'CAL', 1)
+    (tmp_path / 'dat.lst').write_text('on.dat\noff.dat\n')
+    find_event_pipeline('dat.lst', number_in_cadence=2)
+    assert (tmp_path / 'TARGET_f3_snrNone.csv').exists()

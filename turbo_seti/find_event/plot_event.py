@@ -8,7 +8,7 @@ in this file (described below) to plot events from a turboSETI event .csv file.
 '''
 
 from os import mkdir
-from os.path import dirname, abspath, isdir
+from os.path import dirname, abspath, isdir, join
 import time
 import logging
 logger_plot_event_name = 'plot_event'
@@ -192,7 +192,7 @@ def make_waterfall_plots(fil_file_list, on_source_name, f_start, f_stop, drift_r
     else:
         if not isdir(plot_dir):
             mkdir(plot_dir)
-        dirpath = plot_dir
+        dirpath = join(plot_dir, '')
 
 
     # read in data for the first panel

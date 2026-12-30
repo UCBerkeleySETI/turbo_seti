@@ -94,8 +94,9 @@ def clean_event_stuff(path_out_dir):
     """
     for deader in glob.glob(f"{path_out_dir}/*.png"):
         os.remove(deader)
-    for deader in glob.glob(f"{path_out_dir}/list*.txt"):
-        os.remove(deader)
+    for name in (NAME_H5_LIST, NAME_DAT_LIST):
+        if os.path.exists(f"{path_out_dir}/{name}"):
+            os.remove(f"{path_out_dir}/{name}")
     PATH_CSV = f"{path_out_dir}/{NAME_CSVF}"
     if os.path.exists(PATH_CSV):
         os.remove(PATH_CSV)
@@ -214,8 +215,8 @@ def main(args=None):
                         help="Input file cadence FIRST file: on source, off source, complex cadence. Default: on.")
     parser.add_argument("-n", "--source_name", dest="source_name", type=str, default="",
                         help="Complex cadence source name.  Don't set this for on or off cadences.")
-    parser.add_argument("-e", "--erase_old_files", dest="erase_old", default=True, action="store_true",
-                        help="Erase pre-existing *.png, *.csv, and list*.txt files in the output directory.  Default: False.")
+    parser.add_argument("-e", "--erase_old_files", dest="erase_old", default=False, action="store_true",
+                        help=f"Erase pre-existing *.png, {NAME_CSVF}, {NAME_H5_LIST} and {NAME_DAT_LIST} in the output directory.  Default: False.")
     parser.add_argument("-v", "--version", dest="show_version", default=False, action="store_true",
                         help="Show the turbo_seti and blimpy versions and exit.")
     parser.add_argument("--debug", default=False, action="store_true",
@@ -280,7 +281,10 @@ def execute_pipelines(args):
 
     # Establish output pathnames,
     path_csvf = out_dir + NAME_CSVF
-    clean_event_stuff(out_dir)
+    if args.erase_old:
+        clean_event_stuff(out_dir)
+    elif os.path.exists(path_csvf):
+        os.remove(path_csvf) # never mix up this run with an old event table
 
     # Make the h5 and dat lists.
     # Default to auto-generation?

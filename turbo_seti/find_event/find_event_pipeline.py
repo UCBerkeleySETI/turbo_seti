@@ -290,8 +290,10 @@ def find_event_pipeline(dat_file_list_str,h5_file_list_str=None, check_zero_drif
     if on_source_complex_cadence:
         complex_cadence = []
         count_cadence = 0
-        for i in range(0, len(source_name_list)):
-            source = source_name_list[i]
+        # The flags must be in the order of dat_file_list, which may have been sorted by tstart.
+        source_of_dat = {obj.path_dat: obj.source_name for obj in path_record}
+        for path_dat in dat_file_list:
+            source = source_of_dat.get(path_dat)
             if source == on_source_complex_cadence:
                 complex_cadence.append(1)
                 count_cadence += 1

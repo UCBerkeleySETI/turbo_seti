@@ -290,8 +290,10 @@ def find_event_pipeline(dat_file_list_str,h5_file_list_str=None, check_zero_drif
     if on_source_complex_cadence:
         complex_cadence = []
         count_cadence = 0
-        for i in range(0, len(source_name_list)):
-            source = source_name_list[i]
+        # The flags must be in the order of dat_file_list, which may have been sorted by tstart.
+        source_of_dat = {obj.path_dat: obj.source_name for obj in path_record}
+        for path_dat in dat_file_list:
+            source = source_of_dat.get(path_dat)
             if source == on_source_complex_cadence:
                 complex_cadence.append(1)
                 count_cadence += 1
@@ -337,13 +339,20 @@ def find_event_pipeline(dat_file_list_str,h5_file_list_str=None, check_zero_drif
         sublist_low = number_in_cadence * ii
         sublist_high = sublist_low + number_in_cadence
         file_sublist = dat_file_list[sublist_low : sublist_high]
+        set_cadence = complex_cadence
+        if complex_cadence:
+            # Only the ON/OFF flags of this set of files.
+            set_cadence = complex_cadence[sublist_low : sublist_high]
+            if 1 not in set_cadence:
+                logger.warning(f"No '{on_source_complex_cadence}' file in set {ii + 1}, skipped.")
+                continue
         if not complex_cadence:
             if on_off_first == 'ON':
                 filename = os.path.basename(file_sublist[0])
             else: # on_off_first == 'OFF'
                 filename = os.path.basename(file_sublist[1])
         else: # complex_cadence
-            filename = os.path.basename(file_sublist[complex_cadence.index(1)])
+            filename = os.path.basename(file_sublist[set_cadence.index(1)])
 
         print("=== First DAT file in set:  " + filename + " ===")
         cand = find_events(file_sublist,
@@ -353,7 +362,7 @@ def find_event_pipeline(dat_file_list_str,h5_file_list_str=None, check_zero_drif
                            check_zero_drift=check_zero_drift,
                            filter_threshold=filter_threshold,
                            on_off_first=on_off_first,
-                           complex_cadence=complex_cadence)
+                           complex_cadence=set_cadence)
         cand_len = 1
         if cand is None:
             cand_len = 0
@@ -369,7 +378,7 @@ def find_event_pipeline(dat_file_list_str,h5_file_list_str=None, check_zero_drif
 
     if saving:
         if csv_name is None:
-            prefix = os.path.dirname(dat_file_list[0]) + '/' + source_name_list[0]
+            prefix = os.path.join(os.path.dirname(dat_file_list[0]), source_name_list[0])
             if check_zero_drift:
                 filestring = prefix + '_f' + str(filter_threshold) + '_snr' \
                     + str(SNR_cut) + '_zero' + '.csv'

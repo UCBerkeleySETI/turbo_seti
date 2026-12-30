@@ -1,5 +1,5 @@
 from os import mkdir
-from os.path import dirname
+from os.path import dirname, join
 import gc
 import logging
 logger_plot_event_name = 'plot_dat'
@@ -334,7 +334,7 @@ def plot_hit_candidate(dat_file_list, fil_file_list, source_name_list, all_hits_
 
     # save the figures
     if outdir is not None:
-        dirpath = outdir
+        dirpath = join(outdir, '')
         
     # make note if the plot contains a candidate
     cand = ""
@@ -396,7 +396,9 @@ def make_plot(dat, fil, f_start, f_stop, t0, candidate=None, check_zero_drift=Fa
     
     # plot the estimated candidate line 
     if candidate is not None:
-        t_elapsed = Time(wf.header['tstart'], format='mjd').unix - Time(t0, format='mjd').unix
+        # The candidate frequency is valid at the start of the scan where the hit was found.
+        t_ref = float(candidate["MJD"]) if "MJD" in candidate else t0
+        t_elapsed = Time(wf.header['tstart'], format='mjd').unix - Time(t_ref, format='mjd').unix
         t_duration = (wf.n_ints_in_file - 1) * wf.header['tsamp']
         f_event = candidate["Freq"] + candidate["DriftRate"] / 1e6 * t_elapsed
         drift_rate = candidate["DriftRate"]

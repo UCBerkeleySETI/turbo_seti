@@ -7,7 +7,6 @@ import math
 import logging
 
 import numpy as np
-from pkg_resources import resource_filename
 import h5py
 
 from blimpy import Waterfall
@@ -292,6 +291,10 @@ class DATAH5:
 
         spectra = self.kernels.np.squeeze(self.fil_file.data)
 
+        # Sums of 8-bit and 16-bit integers would overflow in the search.
+        if spectra.dtype.kind in 'iu':
+            spectra = spectra.astype(self.kernels.np.float32)
+
         # This check will add rows of zeros if the obs is too short
         # (and thus not a power of two rows).
         if spectra.shape[0] < self.tsteps:
@@ -324,7 +327,8 @@ class DATAH5:
 
         """
         dia_num = int(np.log2(self.tsteps))
-        file_path = resource_filename('turbo_seti', f'drift_indexes/drift_indexes_array_{dia_num}.txt')
+        package_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        file_path = os.path.join(package_dir, 'drift_indexes', f'drift_indexes_array_{dia_num}.txt')
 
         if not os.path.isfile(file_path):
             dia_file = 'drift_indexes/drift_indexes_array_{}.txt'.format(dia_num)

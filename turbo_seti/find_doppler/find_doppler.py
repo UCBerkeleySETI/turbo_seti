@@ -432,8 +432,9 @@ def search_coarse_channel(cchan_dict, fd, dataloader=None, logwriter=None, filew
 
     # --------------------------------
     # Looping over drift_rate_nblock
+    # A drift block is (tsteps_valid - 1) drift rate resolution units wide.
     # --------------------------------
-    drift_rate_nblock = int(fd.kernels.np.floor(fd.max_drift / (datah5_obj.drift_rate_resolution * tsteps_valid)))
+    drift_rate_nblock = int(fd.kernels.np.floor(fd.max_drift / (datah5_obj.drift_rate_resolution * (tsteps_valid - 1))))
     logger.debug('BEGIN looping over drift_rate_nblock, drift_rate_nblock={}.'.format(drift_rate_nblock))
 
     # Transfer data to device
@@ -739,7 +740,7 @@ def tophitsearch(fd, tree_findoppler_original, max_val, tsteps, header, tdwidth,
         lbound = int(max(0, i - distance))
         ubound = int(min(tdwidth, i + distance))
 
-        if (maxsnr[lbound:ubound] > maxsnr[i]).nonzero()[0].any():
+        if (maxsnr[lbound:ubound] > maxsnr[i]).any():
             logger.debug("SNR not big enough... %f pass... index: %d", maxsnr[i], i)
             continue
 
